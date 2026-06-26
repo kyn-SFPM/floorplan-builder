@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>SFPM Layout Planner</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#181818;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#ccc}
+#app{display:flex;flex-direction:column;width:100vw;height:100vh}
+#toolbar{display:flex;align-items:center;gap:0;height:46px;background:#1e1e1e;border-bottom:1px solid #2a2a2a;overflow-x:auto;overflow-y:hidden;flex-shrink:0;scrollbar-width:none}
+#toolbar::-webkit-scrollbar{display:none}
+#body{display:flex;flex:1;overflow:hidden}
+#sidebar{width:220px;flex-shrink:0;background:#1a1a1a;border-right:1px solid #2a2a2a;display:flex;flex-direction:column;overflow:hidden}
+#canvas-wrap{flex:1;position:relative;overflow:hidden;background:#111}
+#statusbar{height:24px;line-height:24px;padding:0 12px;font-size:11px;color:#555;background:#141414;border-top:1px solid #222;flex-shrink:0}
+.tg{display:flex;align-items:center;gap:3px;padding:0 10px;border-right:1px solid #2a2a2a;height:100%;flex-shrink:0}
+.tg-lbl{font-size:9px;color:#555;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap;padding-right:2px}
+.tbtn{padding:5px 9px;font-size:11px;border:1px solid #333;border-radius:4px;background:#252525;color:#bbb;cursor:pointer;white-space:nowrap;transition:all .1s}
+.tbtn:hover{background:#303030;color:#fff;border-color:#444}
+.tbtn.on{background:#1a3a5a;color:#7ab8f0;border-color:#2a5a8a}
+.tbtn.red{color:#d07070}.tbtn.red:hover{background:#3a1515;color:#ff8888}
+.tbtn.green{color:#70c070}.tbtn.green:hover{background:#153015;color:#88ff88}
+#sb-tabs{display:flex;border-bottom:1px solid #2a2a2a;flex-shrink:0}
+.sb-tab{flex:1;padding:8px 4px;font-size:11px;text-align:center;cursor:pointer;color:#666;border-bottom:2px solid transparent;transition:all .1s}
+.sb-tab.on{color:#7ab8f0;border-bottom-color:#4a88c0}
+#sb-content{flex:1;overflow-y:auto;padding:10px}
+#sb-content::-webkit-scrollbar{width:4px}
+#sb-content::-webkit-scrollbar-thumb{background:#2a2a2a}
+.sb-section{font-size:9px;text-transform:uppercase;letter-spacing:.7px;color:#555;margin:10px 0 6px;padding-bottom:4px;border-bottom:1px solid #222}
+.prop-row{margin-bottom:8px}
+.prop-lbl{font-size:10px;color:#666;margin-bottom:3px}
+.prop-2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+input.pi,select.pi{width:100%;padding:4px 6px;font-size:11px;background:#222;border:1px solid #333;border-radius:3px;color:#ddd;outline:none}
+input.pi:focus,select.pi:focus{border-color:#4a7aaa}
+input[type=color].pi{height:26px;padding:2px 3px;cursor:pointer}
+.sbbtn{width:100%;padding:5px 8px;font-size:11px;border:1px solid #333;border-radius:3px;background:#222;color:#bbb;cursor:pointer;margin-bottom:4px;text-align:left;transition:all .1s}
+.sbbtn:hover{background:#2a2a2a;color:#fff}
+.sbbtn.red{color:#d07070;border-color:#4a2020}.sbbtn.red:hover{background:#2a1010}
+.furn-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.furn-btn{padding:5px 4px;font-size:10px;border:1px solid #333;border-radius:3px;background:#222;color:#999;cursor:pointer;text-align:center;transition:all .1s}
+.furn-btn:hover{background:#2a2a2a;color:#fff;border-color:#444}
+#rubber{position:absolute;border:1.5px dashed #4a8afa;background:rgba(74,138,250,0.06);pointer-events:none;display:none}
+#tip{position:absolute;background:#111;border:1px solid #333;border-radius:3px;padding:3px 7px;font-size:10px;color:#aaa;pointer-events:none;display:none;z-index:100;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="toolbar">
+  <div class="tg">
+    <span class="tg-lbl">Mode</span>
+    <button class="tbtn on" id="btn-select" onclick="setMode('select')">Select</button>
+    <button class="tbtn" id="btn-draw" onclick="setMode('draw')">Draw Room</button>
+    <button class="tbtn" id="btn-pan" onclick="setMode('pan')">Pan</button>
+  </div>
+  <div class="tg">
+    <span class="tg-lbl">Snap</span>
+    <select class="tbtn" id="snap-sel" style="padding:4px 6px" onchange="snapIn=+this.value">
+      <option value="1">1"</option>
+      <option value="3">3"</option>
+      <option value="6" selected>6"</option>
+      <option value="12">1 ft</option>
+    </select>
+  </div>
+  <div class="tg">
+    <span class="tg-lbl">View</span>
+    <button class="tbtn green" onclick="zoomFit()">Fit All</button>
+    <button class="tbtn" onclick="zoomStep(1.25)">+</button>
+    <button class="tbtn" onclick="zoomStep(0.8)">-</button>
+    <span id="zoom-lbl" style="font-size:11px;color:#555;padding:0 4px">100%</span>
+  </div>
+  <div class="tg">
+    <span class="tg-lbl">Kitchen</span>
+    <button class="tbtn" onclick="quickAdd('Fridge',30,33,'#1a3a4a','fixture')">Fridge</button>
+    <button class="tbtn" onclick="quickAdd('Range',30,26,'#3a1a1a','fixture')">Range</button>
+    <button class="tbtn" onclick="quickAdd('Sink',24,22,'#1a3028','fixture')">Sink</button>
+    <button class="tbtn" onclick="quickAdd('DW',24,24,'#2a2a1a','fixture')">DW</button>
+    <button class="tbtn" onclick="quickAdd('Base Cab',30,24,'#3a2a1a','fixture')">Base Cab</button>
+    <button class="tbtn" onclick="quickAdd('Upper Cab',30,13,'#2a2018','fixture')">Upper Cab</button>
+    <button class="tbtn" onclick="quickAdd('Island',48,24,'#2a2820','fixture')">Island</button>
+    <button class="tbtn" onclick="quickAdd('Microwave',24,14,'#252020','fixture')">Micro</button>
+  </div>
+  <div class="tg">
+    <span class="tg-lbl">Furniture</span>
+    <button class="tbtn" onclick="quickAdd('Sofa',72,32,'#1a1a2a','furniture')">Sofa</button>
+    <button class="tbtn" onclick="quickAdd('Bed',54,75,'#2a1a1a','furniture')">Bed</button>
+    <button class="tbtn" onclick="quickAdd('Table',48,36,'#2a2a10','furniture')">Table</button>
+    <button class="tbtn" onclick="quickAdd('Chair',18,18,'#202018','furniture')">Chair</button>
+    <button class="tbtn" onclick="quickAdd('Toilet',14,20,'#1a2a30','fixture')">Toilet</button>
+    <button class="tbtn" onclick="quickAdd('Tub',32,60,'#1a2838','fixture')">Tub</button>
+    <button class="tbtn" onclick="quickAdd('Washer',27,27,'#1a2a1a','fixture')">Washer</button>
+    <button class="tbtn" onclick="quickAdd('Dryer',27,27,'#251818','fixture')">Dryer</button>
+  </div>
+  <div class="tg">
+    <button class="tbtn red" onclick="deleteSelected()">Delete</button>
+    <button class="tbtn" onclick="resetPlan()">Reset</button>
+    <button class="tbtn green" onclick="exportPNG()">Export PNG</button>
+  </div>
+</div>
+<div id="body">
+  <div id="sidebar">
+    <div id="sb-tabs">
+      <div class="sb-tab on" id="tab-props" onclick="showTab('props')">Properties</div>
+      <div class="sb-tab" id="tab-rooms" onclick="showTab('rooms')">Rooms</div>
+    </div>
+    <div id="sb-content">
+      <div id="tab-props-content">
+        <div id="no-sel-msg" style="color:#555;font-size:11px;line-height:1.8;padding:4px 0">
+          <strong style="color:#888;display:block;margin-bottom:6px">How to use</strong>
+          Draw Room — click + drag on canvas to draw to scale<br>
+          Select — click any item to edit<br>
+          Toolbar — drop fixtures onto canvas<br>
+          Scroll — zoom in/out<br>
+          Drag — reposition anything
+        </div>
+        <div id="sel-content" style="display:none">
+          <div class="sb-section">Label</div>
+          <div class="prop-row"><input class="pi" id="p-label" placeholder="Name" oninput="applyLabel()"></div>
+          <div class="sb-section">Dimensions (inches)</div>
+          <div class="prop-2">
+            <div><div class="prop-lbl">Width</div><input class="pi" id="p-w" type="number" min="1" oninput="applySize()"></div>
+            <div><div class="prop-lbl">Height</div><input class="pi" id="p-h" type="number" min="1" oninput="applySize()"></div>
+          </div>
+          <div class="prop-row" id="dim-display" style="font-size:11px;color:#7ab8f0;margin-bottom:4px"></div>
+          <div class="sb-section">Position (inches)</div>
+          <div class="prop-2">
+            <div><div class="prop-lbl">X</div><input class="pi" id="p-x" type="number" oninput="applyPos()"></div>
+            <div><div class="prop-lbl">Y</div><input class="pi" id="p-y" type="number" oninput="applyPos()"></div>
+          </div>
+          <div class="sb-section">Appearance</div>
+          <div class="prop-2">
+            <div><div class="prop-lbl">Fill</div><input class="pi" type="color" id="p-fill" oninput="applyFill()"></div>
+            <div><div class="prop-lbl">Opacity %</div><input class="pi" id="p-opacity" type="number" min="0" max="100" oninput="applyOpacity()"></div>
+          </div>
+          <div class="prop-row">
+            <div class="prop-lbl">Type</div>
+            <select class="pi" id="p-type" onchange="applyType()">
+              <option value="room">Room</option>
+              <option value="fixture">Fixture/Appliance</option>
+              <option value="furniture">Furniture</option>
+              <option value="wall">Wall</option>
+              <option value="door">Door</option>
+              <option value="window">Window</option>
+            </select>
+          </div>
+          <div class="sb-section">Actions</div>
+          <button class="sbbtn" onclick="rotateSelected()">Rotate 90 deg</button>
+          <button class="sbbtn" onclick="duplicateSelected()">Duplicate</button>
+          <button class="sbbtn" onclick="bringFront()">Bring to Front</button>
+          <button class="sbbtn" onclick="sendBack()">Send to Back</button>
+          <button class="sbbtn red" onclick="deleteSelected()">Delete</button>
+        </div>
+      </div>
+      <div id="tab-rooms-content" style="display:none">
+        <div class="sb-section">603 S New Ave Rooms</div>
+        <div class="furn-grid">
+          <div class="furn-btn" onclick="quickRoom('Bedroom',135,152)">Bedroom<br><span style="font-size:9px;color:#555">11'3x12'8</span></div>
+          <div class="furn-btn" onclick="quickRoom('Living Room',134,167)">Living Rm<br><span style="font-size:9px;color:#555">11'2x13'11</span></div>
+          <div class="furn-btn" onclick="quickRoom('Kitchen',135,97)">Kitchen<br><span style="font-size:9px;color:#555">11'3x8'1</span></div>
+          <div class="furn-btn" onclick="quickRoom('Dining Room',134,155)">Dining Rm<br><span style="font-size:9px;color:#555">11'2x12'11</span></div>
+          <div class="furn-btn" onclick="quickRoom('Bath',95,65)">Bath<br><span style="font-size:9px;color:#555">7'11x5'5</span></div>
+          <div class="furn-btn" onclick="quickRoom('W.I.C.',36,65)">W.I.C.<br><span style="font-size:9px;color:#555">3'x5'5</span></div>
+          <div class="furn-btn" onclick="quickRoom('Porch',143,83)">Porch<br><span style="font-size:9px;color:#555">11'11x6'11</span></div>
+          <div class="furn-btn" onclick="quickRoom('Room',167,61)">Room<br><span style="font-size:9px;color:#555">13'11x5'1</span></div>
+        </div>
+        <div class="sb-section">Custom Rooms</div>
+        <div class="furn-grid">
+          <div class="furn-btn" onclick="quickRoom('Garage',240,240)">Garage<br><span style="font-size:9px;color:#555">20'x20'</span></div>
+          <div class="furn-btn" onclick="quickRoom('Closet',60,60)">Closet<br><span style="font-size:9px;color:#555">5'x5'</span></div>
+          <div class="furn-btn" onclick="quickRoom('Laundry',72,84)">Laundry<br><span style="font-size:9px;color:#555">6'x7'</span></div>
+          <div class="furn-btn" onclick="quickRoom('Office',120,144)">Office<br><span style="font-size:9px;color:#555">10'x12'</span></div>
+        </div>
+        <div class="sb-section">Walls and Openings</div>
+        <div class="furn-grid">
+          <div class="furn-btn" onclick="quickAdd('Wall',96,6,'#3a3530','wall')">Wall 8'<br><span style="font-size:9px;color:#555">96"x6"</span></div>
+          <div class="furn-btn" onclick="quickAdd('Door',36,4,'#5a4010','door')">Door<br><span style="font-size:9px;color:#555">36"x4"</span></div>
+          <div class="furn-btn" onclick="quickAdd('Window',36,4,'#1a3a5a','window')">Window<br><span style="font-size:9px;color:#555">36"x4"</span></div>
+          <div class="furn-btn" onclick="quickAdd('Stairs',36,48,'#2a2820','fixture')">Stairs<br><span style="font-size:9px;color:#555">36"x48"</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="canvas-wrap">
+    <canvas id="canvas"></canvas>
+    <div id="rubber"></div>
+    <div id="tip"></div>
+  </div>
+</div>
+<div id="statusbar">SFPM Layout Planner - 603 S New Ave, Springfield - Select an item or choose Draw Room to start</div>
+</div>
+<script>
+const PPI=4;
+let zoom=1,panX=0,panY=0,mode='select',snapIn=6;
+let items=[],selId=null,nextId=1;
+let isDrawing=false,drawSX=0,drawSY=0;
+let isDragging=false,dragId=null,dragOX=0,dragOY=0,dragIX=0,dragIY=0;
+let isPanning=false,panSX=0,panSY=0,panSPX=0,panSPY=0;
+
+const canvas=document.getElementById('canvas');
+const ctx=canvas.getContext('2d');
+const wrap=document.getElementById('canvas-wrap');
+const rubber=document.getElementById('rubber');
+const tip=document.getElementById('tip');
+const statusEl=document.getElementById('statusbar');
+const zoomLbl=document.getElementById('zoom-lbl');
+
+function resize(){canvas.width=wrap.clientWidth;canvas.height=wrap.clientHeight;render();}
+window.addEventListener('resize',resize);
+
+function toCanvas(ix,iy){return{x:ix*PPI*zoom+panX,y:iy*PPI*zoom+panY};}
+function toInches(cx,cy){return{x:(cx-panX)/(PPI*zoom),y:(cy-panY)/(PPI*zoom)};}
+function snapV(v){return Math.round(v/snapIn)*snapIn;}
+function canvasSnap(cx,cy){const i=toInches(cx,cy);return{x:snapV(i.x),y:snapV(i.y)};}
+
+function render(){
+  const W=canvas.width,H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#111';ctx.fillRect(0,0,W,H);
+  drawGrid(W,H);
+  const sorted=[...items].sort((a,b)=>{
+    const o={room:0,wall:1,door:2,window:3,furniture:4,fixture:5};
+    return (o[a.type]||0)-(o[b.type]||0);
+  });
+  sorted.forEach(it=>drawItem(it));
+  drawRuler(W,H);
+}
+
+function drawGrid(W,H){
+  const ft=12*PPI*zoom;
+  const sx=((panX%ft)+ft)%ft,sy=((panY%ft)+ft)%ft;
+  ctx.strokeStyle='rgba(255,255,255,0.04)';ctx.lineWidth=0.5;
+  for(let x=sx;x<W;x+=ft){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=sy;y<H;y+=ft){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  const ft5=60*PPI*zoom;
+  const s5x=((panX%ft5)+ft5)%ft5,s5y=((panY%ft5)+ft5)%ft5;
+  ctx.strokeStyle='rgba(255,255,255,0.1)';
+  for(let x=s5x;x<W;x+=ft5){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=s5y;y<H;y+=ft5){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+}
+
+function drawItem(it){
+  const c=toCanvas(it.x,it.y);
+  const pw=it.w*PPI*zoom,ph=it.h*PPI*zoom;
+  const isSel=it.id===selId;
+  ctx.save();ctx.translate(c.x,c.y);
+  ctx.globalAlpha=(it.opacity||80)/100;
+  ctx.fillStyle=it.fill||'#2a3a2a';
+  ctx.fillRect(0,0,pw,ph);
+  ctx.globalAlpha=1;
+  ctx.setLineDash([]);
+  if(isSel){ctx.strokeStyle='#5a9ade';ctx.lineWidth=2.5/zoom;}
+  else if(it.type==='room'){ctx.strokeStyle='rgba(200,190,160,0.35)';ctx.lineWidth=2.5/zoom;}
+  else if(it.type==='door'){ctx.strokeStyle='rgba(200,150,60,0.8)';ctx.lineWidth=1.5/zoom;ctx.setLineDash([6/zoom,3/zoom]);}
+  else if(it.type==='window'){ctx.strokeStyle='rgba(100,160,220,0.9)';ctx.lineWidth=2/zoom;}
+  else if(it.type==='wall'){ctx.strokeStyle='rgba(160,150,120,0.5)';ctx.lineWidth=1/zoom;}
+  else{ctx.strokeStyle='rgba(255,255,255,0.18)';ctx.lineWidth=1/zoom;}
+  ctx.strokeRect(0,0,pw,ph);
+  ctx.setLineDash([]);
+
+  if(isSel){
+    ctx.fillStyle='#5a9ade';
+    const hs=7/zoom;
+    [[0,0],[pw,0],[0,ph],[pw,ph],[pw/2,0],[pw/2,ph],[0,ph/2],[pw,ph/2]].forEach(([hx,hy])=>{
+      ctx.fillRect(hx-hs/2,hy-hs/2,hs,hs);
+    });
+  }
+
+  // Label
+  const minDim=Math.min(pw,ph);
+  if(minDim>12/zoom){
+    const fs=Math.max(7,Math.min(14,minDim/5))/zoom;
+    ctx.fillStyle=it.type==='room'?'rgba(255,255,255,0.65)':'rgba(255,255,255,0.9)';
+    ctx.font=`${it.type==='room'?500:400} ${fs}px -apple-system,sans-serif`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const lines=it.label.split('\n');
+    const lh=(fs+2);
+    lines.forEach((line,i)=>{ctx.fillText(line,pw/2,ph/2+(i-(lines.length-1)/2)*lh,pw-8/zoom);});
+  }
+
+  // Dimension annotations for rooms
+  if((it.type==='room'||it.type==='wall')&&pw>50&&ph>20){
+    const wFt=Math.floor(it.w/12),wIn=Math.round(it.w%12);
+    const hFt=Math.floor(it.h/12),hIn=Math.round(it.h%12);
+    const wLbl=wIn>0?`${wFt}'-${wIn}"`:`${wFt}'`;
+    const hLbl=hIn>0?`${hFt}'-${hIn}"`:`${hFt}'`;
+    const dfs=9/zoom;
+    ctx.fillStyle='rgba(120,180,255,0.65)';
+    ctx.font=`${dfs}px -apple-system,sans-serif`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    // Bottom
+    ctx.strokeStyle='rgba(100,160,220,0.3)';ctx.lineWidth=0.5/zoom;
+    ctx.beginPath();ctx.moveTo(4/zoom,ph+5/zoom);ctx.lineTo(pw-4/zoom,ph+5/zoom);ctx.stroke();
+    ctx.fillText(wLbl,pw/2,ph+13/zoom);
+    // Right
+    ctx.save();ctx.translate(pw+5/zoom,ph/2);ctx.rotate(-Math.PI/2);
+    ctx.fillText(hLbl,0,0);ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawRuler(W,H){
+  const ftPx=12*PPI*zoom;
+  let barFt=1;
+  if(ftPx<15)barFt=20;else if(ftPx<25)barFt=10;else if(ftPx<50)barFt=5;else if(ftPx>150)barFt=1;else barFt=2;
+  const barPx=barFt*ftPx;
+  const bx=16,by=H-44,bh=7;
+  ctx.fillStyle='rgba(0,0,0,0.6)';ctx.fillRect(bx-6,by-16,barPx+12,32);
+  ctx.fillStyle='#3a7ab0';ctx.fillRect(bx,by,barPx/2,bh);
+  ctx.fillStyle='#5a9ade';ctx.fillRect(bx+barPx/2,by,barPx/2,bh);
+  ctx.fillStyle='rgba(255,255,255,0.3)';
+  ctx.fillRect(bx,by,1,bh);ctx.fillRect(bx+barPx-1,by,1,bh);ctx.fillRect(bx+barPx/2,by,1,bh);
+  ctx.fillStyle='#aaa';ctx.font='10px -apple-system,sans-serif';
+  ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(`${barFt} ft`,bx+barPx/2,by-2);
+  ctx.textBaseline='top';ctx.fillText(`${barFt*12}"`,bx+barPx/2,by+bh+2);
+  ctx.textAlign='left';
+}
+
+function getXY(e){
+  const r=wrap.getBoundingClientRect();
+  if(e.touches)return{cx:e.touches[0].clientX-r.left,cy:e.touches[0].clientY-r.top};
+  return{cx:e.clientX-r.left,cy:e.clientY-r.top};
+}
+
+wrap.addEventListener('mousedown',onDown);
+wrap.addEventListener('touchstart',e=>{e.preventDefault();onDown(e);},{passive:false});
+
+function onDown(e){
+  const{cx,cy}=getXY(e);
+  if(mode==='pan'){isPanning=true;panSX=cx;panSY=cy;panSPX=panX;panSPY=panY;return;}
+  if(mode==='draw'){
+    const s=canvasSnap(cx,cy);
+    isDrawing=true;drawSX=s.x;drawSY=s.y;
+    rubber.style.display='block';return;
+  }
+  if(mode==='select'){
+    const{x:ix,y:iy}=toInches(cx,cy);
+    let hit=null;
+    const sorted=[...items].sort((a,b)=>{const o={room:0,wall:1,door:2,window:3,furniture:4,fixture:5};return (o[b.type]||0)-(o[a.type]||0);});
+    for(let i=0;i<sorted.length;i++){
+      const it=sorted[i];
+      if(ix>=it.x&&ix<=it.x+it.w&&iy>=it.y&&iy<=it.y+it.h){hit=it;break;}
+    }
+    if(hit){
+      selectItem(hit.id);isDragging=true;dragId=hit.id;
+      dragOX=cx;dragOY=cy;dragIX=hit.x;dragIY=hit.y;
+    } else {
+      deselect();isPanning=true;panSX=cx;panSY=cy;panSPX=panX;panSPY=panY;
+    }
+  }
+}
+
+document.addEventListener('mousemove',onMove);
+document.addEventListener('touchmove',e=>{e.preventDefault();onMove(e);},{passive:false});
+
+function onMove(e){
+  const{cx,cy}=getXY(e);
+  const{x:ix,y:iy}=toInches(cx,cy);
+  tip.style.left=(cx+14)+'px';tip.style.top=(cy+4)+'px';
+  tip.textContent=`${Math.round(ix)}" x ${Math.round(iy)}"  (${(ix/12).toFixed(1)}' x ${(iy/12).toFixed(1)}')`;
+  tip.style.display='block';
+  if(isPanning){panX=panSPX+(cx-panSX);panY=panSPY+(cy-panSY);render();return;}
+  if(isDrawing){
+    const c1=toCanvas(drawSX,drawSY);
+    rubber.style.left=Math.min(c1.x,cx)+'px';rubber.style.top=Math.min(c1.y,cy)+'px';
+    rubber.style.width=Math.abs(cx-c1.x)+'px';rubber.style.height=Math.abs(cy-c1.y)+'px';
+    const s=canvasSnap(cx,cy);
+    const dw=Math.abs(s.x-drawSX),dh=Math.abs(s.y-drawSY);
+    statusEl.textContent=`Drawing: ${Math.round(dw)}" x ${Math.round(dh)}"  (${Math.round(dw/12*10)/10}' x ${Math.round(dh/12*10)/10}')`;
+    return;
+  }
+  if(isDragging&&dragId!==null){
+    const dx=(cx-dragOX)/(PPI*zoom),dy=(cy-dragOY)/(PPI*zoom);
+    const it=items.find(i=>i.id===dragId);
+    if(it){it.x=snapV(dragIX+dx);it.y=snapV(dragIY+dy);syncProps(it);}
+    render();return;
+  }
+}
+
+document.addEventListener('mouseup',onUp);
+document.addEventListener('touchend',onUp);
+
+function onUp(e){
+  if(isDrawing){
+    let cx2,cy2;
+    if(e.changedTouches){const r=wrap.getBoundingClientRect();cx2=e.changedTouches[0].clientX-r.left;cy2=e.changedTouches[0].clientY-r.top;}
+    else{const r=wrap.getBoundingClientRect();cx2=e.clientX-r.left;cy2=e.clientY-r.top;}
+    const s=canvasSnap(cx2,cy2);
+    const x=Math.min(drawSX,s.x),y=Math.min(drawSY,s.y);
+    const w=Math.abs(s.x-drawSX),h=Math.abs(s.y-drawSY);
+    rubber.style.display='none';isDrawing=false;
+    if(w>6&&h>6){const id=addItem({label:'New Room',x,y,w,h,fill:'#253025',opacity:85,type:'room'});selectItem(id);setMode('select');}
+    statusEl.textContent='Room drawn. Select it to rename and adjust.';
+  }
+  if(isDragging){isDragging=false;dragId=null;}
+  isPanning=false;render();
+}
+
+wrap.addEventListener('mouseleave',()=>{tip.style.display='none';});
+wrap.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const{cx,cy}=getXY(e);
+  const f=e.deltaY<0?1.12:0.89;
+  panX=cx-(cx-panX)*f;panY=cy-(cy-panY)*f;
+  zoom=Math.max(0.05,Math.min(10,zoom*f));
+  zoomLbl.textContent=Math.round(zoom*100)+'%';render();
+},{passive:false});
+
+function addItem(cfg){
+  const it={id:nextId++,label:cfg.label||'Item',x:cfg.x||20,y:cfg.y||20,w:cfg.w||60,h:cfg.h||60,fill:cfg.fill||'#2a3a2a',opacity:cfg.opacity!==undefined?cfg.opacity:80,type:cfg.type||'room'};
+  items.push(it);render();return it.id;
+}
+
+function selectItem(id){
+  selId=id;const it=items.find(i=>i.id===id);if(!it)return;
+  document.getElementById('no-sel-msg').style.display='none';
+  document.getElementById('sel-content').style.display='block';
+  syncProps(it);render();
+}
+
+function deselect(){
+  selId=null;
+  document.getElementById('no-sel-msg').style.display='block';
+  document.getElementById('sel-content').style.display='none';
+  render();
+}
+
+function syncProps(it){
+  document.getElementById('p-label').value=it.label.replace('\n',' ');
+  document.getElementById('p-w').value=Math.round(it.w);
+  document.getElementById('p-h').value=Math.round(it.h);
+  document.getElementById('p-x').value=Math.round(it.x);
+  document.getElementById('p-y').value=Math.round(it.y);
+  document.getElementById('p-opacity').value=it.opacity||80;
+  document.getElementById('p-type').value=it.type||'room';
+  try{document.getElementById('p-fill').value=it.fill||'#2a3a2a';}catch(e){}
+  const wFt=Math.floor(it.w/12),wIn=Math.round(it.w%12);
+  const hFt=Math.floor(it.h/12),hIn=Math.round(it.h%12);
+  document.getElementById('dim-display').textContent=`${wFt}'${wIn>0?wIn+'"':''} x ${hFt}'${hIn>0?hIn+'"':''}`;
+  statusEl.textContent=`${it.label.replace('\n',' ')} - ${Math.round(it.w)}" x ${Math.round(it.h)}" - Drag to move`;
+}
+
+function getSel(){return selId!==null?items.find(i=>i.id===selId):null;}
+function applyLabel(){const it=getSel();if(it){it.label=document.getElementById('p-label').value;render();}}
+function applySize(){const it=getSel();if(!it)return;const nw=parseFloat(document.getElementById('p-w').value);const nh=parseFloat(document.getElementById('p-h').value);if(nw>0)it.w=nw;if(nh>0)it.h=nh;syncProps(it);render();}
+function applyPos(){const it=getSel();if(!it)return;it.x=parseFloat(document.getElementById('p-x').value)||0;it.y=parseFloat(document.getElementById('p-y').value)||0;render();}
+function applyFill(){const it=getSel();if(it){it.fill=document.getElementById('p-fill').value;render();}}
+function applyOpacity(){const it=getSel();if(it){it.opacity=parseFloat(document.getElementById('p-opacity').value)||80;render();}}
+function applyType(){const it=getSel();if(it){it.type=document.getElementById('p-type').value;render();}}
+function rotateSelected(){const it=getSel();if(!it)return;[it.w,it.h]=[it.h,it.w];syncProps(it);render();}
+function duplicateSelected(){const it=getSel();if(!it)return;const id=addItem({...it,x:it.x+12,y:it.y+12,id:undefined});selectItem(id);}
+function bringFront(){const it=getSel();if(!it)return;items=items.filter(i=>i.id!==it.id);items.push(it);render();}
+function sendBack(){const it=getSel();if(!it)return;items=items.filter(i=>i.id!==it.id);items.unshift(it);render();}
+function deleteSelected(){if(selId===null)return;items=items.filter(i=>i.id!==selId);deselect();}
+
+function quickAdd(label,w,h,fill,type){
+  const cx=canvas.width/2,cy=canvas.height/2;
+  const{x,y}=toInches(cx,cy);
+  const id=addItem({label,x:snapV(x-w/2),y:snapV(y-h/2),w,h,fill,opacity:92,type:type||'fixture'});
+  selectItem(id);setMode('select');
+}
+function quickRoom(label,w,h){
+  const cx=canvas.width/2,cy=canvas.height/2;
+  const{x,y}=toInches(cx,cy);
+  const id=addItem({label,x:snapV(x-w/2),y:snapV(y-h/2),w,h,fill:'#253025',opacity:85,type:'room'});
+  selectItem(id);setMode('select');
+}
+
+function setMode(m){
+  mode=m;
+  ['select','draw','pan'].forEach(md=>{document.getElementById('btn-'+md).classList.toggle('on',md===m);});
+  wrap.style.cursor=m==='draw'?'crosshair':m==='pan'?'grab':'default';
+  statusEl.textContent=m==='draw'?'Draw Room: click and drag on the canvas to place a scaled room':m==='pan'?'Pan mode: drag to scroll the canvas':'Select mode: click any item to edit it';
+}
+
+function showTab(t){
+  ['props','rooms'].forEach(tt=>{
+    document.getElementById('tab-'+tt).classList.toggle('on',tt===t);
+    document.getElementById('tab-'+tt+'-content').style.display=tt===t?'block':'none';
+  });
+}
+
+function zoomStep(f){
+  const cx=canvas.width/2,cy=canvas.height/2;
+  panX=cx-(cx-panX)*f;panY=cy-(cy-panY)*f;
+  zoom=Math.max(0.05,Math.min(10,zoom*f));
+  zoomLbl.textContent=Math.round(zoom*100)+'%';render();
+}
+
+function zoomFit(){
+  if(items.length===0){zoom=1;panX=80;panY=80;zoomLbl.textContent='100%';render();return;}
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  items.forEach(it=>{minX=Math.min(minX,it.x);minY=Math.min(minY,it.y);maxX=Math.max(maxX,it.x+it.w);maxY=Math.max(maxY,it.y+it.h);});
+  const pad=60,W=canvas.width,H=canvas.height;
+  const fw=(maxX-minX)*PPI+pad*2,fh=(maxY-minY)*PPI+pad*2;
+  zoom=Math.min(W/fw,H/fh);
+  panX=-minX*PPI*zoom+pad*zoom+(W-fw*zoom)/2;
+  panY=-minY*PPI*zoom+pad*zoom+(H-fh*zoom)/2;
+  zoom=Math.max(0.05,Math.min(10,zoom));
+  zoomLbl.textContent=Math.round(zoom*100)+'%';render();
+}
+
+function exportPNG(){
+  zoomFit();
+  setTimeout(()=>{const a=document.createElement('a');a.download='layout.png';a.href=canvas.toDataURL('image/png');a.click();},150);
+}
+
+function resetPlan(){
+  if(!confirm('Reset to 603 S New Ave floor plan?'))return;
+  items=[];selId=null;nextId=1;deselect();buildDefault();setTimeout(zoomFit,60);
+}
+
+function buildDefault(){
+  const OX=20,OY=20;
+  const lw=11.25*12,rw=11.17*12;
+  const upH=5.08*12,kitH=8.08*12,bathH=5.42*12,bathW=7.92*12,wicW=3*12,bedH=12.67*12;
+  const diningH=12.92*12,livingH=13.92*12,porchH=6.92*12;
+  const kitY=OY+upH,bathY=kitY+kitH-bathH,bedY=kitY+kitH;
+  const livingY=kitY+diningH,porchY=livingY+livingH;
+  function R(label,x,y,w,h,fill){return addItem({label,x,y,w,h,fill,opacity:88,type:'room'});}
+  function F(label,x,y,w,h,fill){return addItem({label,x,y,w,h,fill,opacity:95,type:'fixture'});}
+  R("Room\n13'11\"x5'1\"",OX,OY,13.92*12,upH,'#252018');
+  R("Kitchen\n11'3\"x8'1\"",OX,kitY,lw,kitH,'#1e2820');
+  R("Dining Room\n11'2\"x12'11\"",OX+lw,kitY,rw,diningH,'#1e2520');
+  R("Bath\n7'11\"x5'5\"",OX,bathY,bathW,bathH,'#18222a');
+  R("W.I.C\n3'x5'5\"",OX+bathW,bathY,wicW,bathH,'#222218');
+  R("Bedroom\n11'3\"x12'8\"",OX,bedY,lw,bedH,'#221a18');
+  R("Living Room\n11'2\"x13'11\"",OX+lw,livingY,rw,livingH,'#201e28');
+  R("Porch\n11'11\"x6'11\"",OX+lw,porchY,11.92*12,porchH,'#1a1a18');
+  F('Fridge',OX+2,kitY+2,30,33,'#1a3a4a');
+  F('Range',OX+34,kitY+2,30,26,'#3a1a1a');
+  F('Sink',OX+66,kitY+2,24,22,'#1a3028');
+  F('Tub',OX+2,bathY+2,30,60,'#1a2838');
+  F('Toilet',OX+34,bathY+2,14,20,'#1e2a32');
+}
+
+resize();buildDefault();setTimeout(zoomFit,100);
+
+window.setMode=setMode;window.showTab=showTab;window.zoomFit=zoomFit;window.zoomStep=zoomStep;
+window.quickAdd=quickAdd;window.quickRoom=quickRoom;window.rotateSelected=rotateSelected;
+window.duplicateSelected=duplicateSelected;window.bringFront=bringFront;window.sendBack=sendBack;
+window.deleteSelected=deleteSelected;window.exportPNG=exportPNG;window.resetPlan=resetPlan;
+window.applyLabel=applyLabel;window.applySize=applySize;window.applyPos=applyPos;
+window.applyFill=applyFill;window.applyOpacity=applyOpacity;window.applyType=applyType;
+</script>
+</body>
+</html>
